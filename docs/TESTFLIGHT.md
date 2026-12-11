@@ -1,5 +1,48 @@
 # TestFlight 배포 가이드
 
+두 가지 방법이 있습니다.
+- **A. GitHub Actions (권장 — EAS 빌드 한도와 무관)**: 아래 "GitHub Actions로 TestFlight 올리기"
+- **B. EAS Build**: 이 문서의 1~5단계. 무료 플랜은 월 빌드 한도가 있어 소진되면 다음 달까지 막힙니다.
+
+---
+
+## A. GitHub Actions로 TestFlight 올리기
+
+`.github/workflows/testflight.yml`이 macOS 러너에서 `expo prebuild` → `pod install` → `xcodebuild archive` → 업로드까지 수행합니다.
+서명(인증서/프로비저닝)은 **App Store Connect API 키**로 Xcode가 자동 관리하므로, 인증서 파일을 직접 만들 필요가 없습니다.
+
+### ⚠️ 1) 먼저 필요한 것 (본인)
+- Apple Developer Program 가입 (연 $99)
+- App Store Connect에 앱 레코드 만들기: **앱 → ＋ 신규 앱**, 번들 ID `com.notdobe.pdf` (이미 쓰이면 `app.json`의 `ios.bundleIdentifier`를 바꾸세요). *API 키는 앱 레코드를 대신 만들어 주지 않습니다.*
+
+### ⚠️ 2) GitHub Secrets 4개 만들기 (본인)
+| Secret 이름 | 값 | 어디서 얻나 |
+|---|---|---|
+| `ASC_KEY_ID` | API 키 ID (10자리 영숫자) | App Store Connect → **사용자 및 액세스 → 통합 → App Store Connect API**의 키 목록 "키 ID" |
+| `ASC_ISSUER_ID` | Issuer ID (UUID) | 같은 페이지 맨 위 "Issuer ID" |
+| `ASC_KEY_P8` | `.p8` 파일의 **전체 텍스트** (`-----BEGIN PRIVATE KEY-----` ~ `-----END PRIVATE KEY-----` 포함) | 같은 페이지에서 **＋** 로 키 생성 → 다운로드(**딱 한 번만** 가능, 분실 시 새로 생성) |
+| `APPLE_TEAM_ID` | Team ID (10자리) | https://developer.apple.com/account → **멤버십 세부 정보**의 "팀 ID" |
+
+API 키를 만들 때 **액세스 권한은 `관리자(Admin)`** 로 하세요. 자동 서명이 배포 인증서와 프로비저닝 프로필을 대신 만들려면 이 권한이 필요합니다 (앱 관리자 권한은 부족할 수 있습니다).
+
+Secret 등록: GitHub 저장소 → **Settings → Secrets and variables → Actions → New repository secret**. `.p8`은 메모장으로 열어 전체를 복사해 붙여 넣으면 됩니다. 이 값들은 채팅·이슈·커밋에 절대 붙여 넣지 마세요.
+
+### 3) 실행
+- GitHub → **Actions → TestFlight → Run workflow**, 또는
+- 태그 푸시: `git tag v0.1.0 && git push origin v0.1.0`
+
+빌드 번호는 실행 번호(`github.run_number`)를 써서 업로드마다 자동으로 올라갑니다. 업로드 후 App Store Connect 처리에 10~30분이 걸리고, 이후 TestFlight 테스터 초대는 아래 5단계와 같습니다.
+
+### 비용과 주의
+- macOS 러너는 분당 요금이 Linux의 10배입니다. 비공개 저장소의 무료 분량(월 2,000분)이면 macOS 약 200분이고, 한 번 빌드에 20~40분쯤 걸립니다. 그래서 푸시마다가 아니라 **수동 실행/태그**에서만 돌도록 했습니다.
+- 러너 이미지 `macos-26`을 쓰도록 했습니다(Apple이 최신 Xcode로 빌드한 앱만 받기 때문). 이 이름이 계정에서 안 잡히면 저장소 **Variables**에 `MAC_RUNNER`(예: `macos-15`)를 추가하세요.
+- 실패하면 Actions 실행 화면의 `xcode-logs` 아티팩트에 로그가 남습니다.
+- 이 워크플로는 이 환경(Linux)에서 **실행해 보지 못했습니다.** 문법은 actionlint로 검사했지만, 첫 실행에서 서명·Pod 단계 등이 실패할 수 있으니 로그를 알려 주세요.
+
+---
+
+## B. EAS Build로 올리기
+
 이 저장소는 **EAS Build**(Expo의 클라우드 빌드)로 iOS 앱을 빌드하고 TestFlight에 올리도록 준비돼 있습니다.
 Mac이나 Xcode 없이도 가능합니다. 아래 ⚠️ 표시는 **Apple/Expo 계정이 필요해서 본인이 직접 해야 하는 단계**입니다.
 
