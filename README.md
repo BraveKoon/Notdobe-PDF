@@ -1,4 +1,4 @@
-# Notdobe PDF
+# SketchPDF
 
 Adobe Acrobat 모바일의 무료 대체를 목표로 하는 **iOS용 PDF 도구 앱** (Expo / React Native + TypeScript).
 모든 처리는 기기 안에서 이루어지며 파일이 서버로 전송되지 않습니다.
@@ -20,7 +20,7 @@ Adobe Acrobat 모바일의 무료 대체를 목표로 하는 **iOS용 PDF 도구
 | 문서 속성 | 제목·작성자·주제·키워드 |
 | 미리보기 / 저장 | iOS Quick Look, 공유 시트("파일에 저장", AirDrop 등) |
 
-## Notdobe만의 기능 (Acrobat과의 차별점)
+## SketchPDF만의 기능 (Acrobat과의 차별점)
 | 기능 | 이유 |
 |---|---|
 | 🛡️ 안전 공유 패키지 | 양식 평탄화 → 개인정보 정리 → 압축 → 워터마크/페이지 번호 → 암호를 한 번에. Acrobat은 각각 별도 메뉴(일부 유료) |

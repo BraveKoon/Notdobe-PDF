@@ -104,7 +104,7 @@ export const TOOLS: Tool[] = [
   { id: 'flatten', icon: '🧱', title: '양식 평탄화', desc: '입력 칸을 고정해 수정 불가로', source: 'pdf',
     run: async (f) => [{ name: `${base(f[0].name)}_flat.pdf`, bytes: await ops.flattenForm(f[0].bytes) }] },
 
-  // ── Notdobe 독자 기능 ──
+  // ── SketchPDF 독자 기능 ──
   { id: 'share', icon: '🛡️', title: '안전 공유 패키지', desc: '개인정보 정리 + 압축 + 워터마크 + 암호를 한 번에', source: 'pdf', cjk: true,
     inputs: [{ label: '워터마크 문구', placeholder: 'FOR REVIEW ONLY', optional: true },
       { label: '페이지 번호 넣기 (yes)', placeholder: 'yes', optional: true },

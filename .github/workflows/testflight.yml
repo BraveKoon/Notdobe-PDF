@@ -19,8 +19,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 60
     env:
-      SCHEME: NotdobePDF
-      WORKSPACE: ios/NotdobePDF.xcworkspace
+      SCHEME: SketchPDF
+      WORKSPACE: ios/SketchPDF.xcworkspace
     steps:
       - uses: actions/checkout@v4
 
@@ -55,8 +55,8 @@ jobs:
 
       - name: Set build number
         run: |
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" ios/NotdobePDF/Info.plist
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" ios/NotdobePDF/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" ios/SketchPDF/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" ios/SketchPDF/Info.plist
 
       - name: Install CocoaPods
         working-directory: ios
