@@ -56,4 +56,7 @@ npm run ios         # macOS + Xcode 필요 (또는 Expo Go / 개발 빌드)
 - 실제 iOS 기기/시뮬레이터 검증은 아직 하지 못했습니다 (이 환경은 Linux)
 
 ## TestFlight 배포
-[docs/TESTFLIGHT.md](docs/TESTFLIGHT.md) 참고 (EAS Build, 계정 단계 안내 포함).
+[docs/TESTFLIGHT.md](docs/TESTFLIGHT.md) 참고. GitHub Actions(권장) 또는 EAS Build, 계정/Secrets 단계 안내 포함.
+
+## CI
+`.github/workflows/ci.yml`이 PR마다 타입 검사와 테스트를 실행합니다.
