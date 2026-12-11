@@ -54,3 +54,6 @@ npm run ios         # macOS + Xcode 필요 (또는 Expo Go / 개발 빌드)
 - 렌더링 엔진이 필요한 기능: 본문 텍스트 편집, OCR, PDF→Word/이미지, 문서 비교, 진짜 마스킹(redaction)
 - 디지털 서명(인증서), 암호화 PDF 해제
 - 실제 iOS 기기/시뮬레이터 검증은 아직 하지 못했습니다 (이 환경은 Linux)
+
+## TestFlight 배포
+[docs/TESTFLIGHT.md](docs/TESTFLIGHT.md) 참고 (EAS Build, 계정 단계 안내 포함).
