@@ -4,15 +4,17 @@
     "slug": "notdobe-pdf",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "platforms": ["ios"],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.notdobe.pdf",
+      "buildNumber": "1",
       "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
     },
     "plugins": [
-      ["expo-image-picker", { "photosPermission": "이미지를 PDF로 변환하기 위해 사진 접근이 필요합니다." }]
+      ["expo-image-picker", { "photosPermission": "이미지를 PDF로 변환하거나 서명 이미지로 쓰기 위해 사진 접근이 필요합니다.", "cameraPermission": false, "microphonePermission": false }]
     ]
   }
 }

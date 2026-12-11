@@ -1,4 +1,5 @@
-import { PDFDocument, degrees, rgb, StandardFonts, PDFTextField, PDFCheckBox, PDFDropdown } from 'pdf-lib-plus-encrypt';
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument, degrees, rgb, LineCapStyle, StandardFonts, PDFTextField, PDFCheckBox, PDFDropdown } from 'pdf-lib-plus-encrypt';
 
 export type Bytes = Uint8Array;
 
@@ -128,12 +129,17 @@ export async function isEncrypted(pdf: Bytes): Promise<boolean> {
 
 // ───────────── Acrobat-style extras ─────────────
 
-async function latinFont(doc: PDFDocument) {
-  return doc.embedFont(StandardFonts.Helvetica);
-}
-function assertLatin(text: string) {
-  // Standard PDF fonts only cover WinAnsi (Latin-1). Fail clearly instead of crashing.
-  if (/[^ -ÿ]/.test(text)) throw new Error('이 기능은 현재 영문/숫자/기호만 지원합니다.');
+let cjkFontBytes: Bytes | undefined;
+/** Register a TTF/OTF with Korean glyphs; used automatically for non-Latin text. */
+export function registerCjkFont(bytes: Bytes | undefined) { cjkFontBytes = bytes; }
+export const isLatin = (text: string) => !/[^\u0020-\u00ff]/.test(text);
+
+/** Helvetica for Latin-1 text, otherwise the registered font (embedded as a subset). */
+async function fontFor(doc: PDFDocument, text: string) {
+  if (isLatin(text)) return doc.embedFont(StandardFonts.Helvetica);
+  if (!cjkFontBytes) throw new Error('한글 폰트를 불러오지 못했습니다.');
+  doc.registerFontkit(fontkit);
+  return doc.embedFont(cjkFontBytes, { subset: true });
 }
 
 /** New page order, e.g. "3,1,2". Must list every page exactly once. */
@@ -164,10 +170,9 @@ export async function insertBlankPage(pdf: Bytes, after: number): Promise<Bytes>
 }
 
 export async function addTextWatermark(pdf: Bytes, text: string, opts: { opacity?: number } = {}): Promise<Bytes> {
-  assertLatin(text);
   if (!text.trim()) throw new Error('워터마크 문구를 입력해 주세요.');
   const doc = await PDFDocument.load(pdf);
-  const font = await latinFont(doc);
+  const font = await fontFor(doc, text);
   for (const page of doc.getPages()) {
     const { width, height } = page.getSize();
     const size = Math.min(width, height) / Math.max(6, text.length * 0.6);
@@ -183,7 +188,7 @@ export async function addTextWatermark(pdf: Bytes, text: string, opts: { opacity
 
 export async function addPageNumbers(pdf: Bytes, position: 'bottom' | 'top' = 'bottom'): Promise<Bytes> {
   const doc = await PDFDocument.load(pdf);
-  const font = await latinFont(doc);
+  const font = await fontFor(doc, '0');
   const total = doc.getPageCount();
   doc.getPages().forEach((page, i) => {
     const label = `${i + 1} / ${total}`;
@@ -226,12 +231,13 @@ export async function setMetadata(pdf: Bytes, m: Metadata): Promise<Bytes> {
 }
 
 /** Place free text on a page. x,y are percentages from the top-left. */
-export async function addTextAnnotation(pdf: Bytes, text: string, page: number, xPct: number, yPct: number, size = 14): Promise<Bytes> {
-  assertLatin(text);
+export async function addTextAnnotation(pdf: Bytes, text: string, page: number, xPct: number, yPct: number, size = 14, hPct?: number): Promise<Bytes> {
+  if (!text.trim()) throw new Error('텍스트를 입력해 주세요.');
   const doc = await PDFDocument.load(pdf);
   if (page < 1 || page > doc.getPageCount()) throw new Error('잘못된 페이지 번호입니다.');
   const p = doc.getPage(page - 1);
-  const font = await latinFont(doc);
+  const font = await fontFor(doc, text);
+  if (hPct) size = Math.max(6, Math.min(200, (p.getHeight() * hPct) / 100 * 0.75));
   p.drawText(text, { x: (p.getWidth() * xPct) / 100, y: p.getHeight() - (p.getHeight() * yPct) / 100 - size, size, font, color: rgb(0, 0, 0) });
   return doc.save();
 }
@@ -248,14 +254,18 @@ export async function addHighlight(pdf: Bytes, page: number, xPct: number, yPct:
 }
 
 /** Stamp an image (e.g. a signature) on a page. Position/width in percent. */
-export async function stampImage(pdf: Bytes, img: ImageInput, page: number, xPct: number, yPct: number, wPct: number): Promise<Bytes> {
+export async function stampImage(pdf: Bytes, img: ImageInput, page: number, xPct: number, yPct: number, wPct: number, hPct?: number): Promise<Bytes> {
   const doc = await PDFDocument.load(pdf);
   if (page < 1 || page > doc.getPageCount()) throw new Error('잘못된 페이지 번호입니다.');
   const p = doc.getPage(page - 1);
   const emb = img.type === 'png' ? await doc.embedPng(img.bytes) : await doc.embedJpg(img.bytes);
-  const w = (p.getWidth() * wPct) / 100;
-  const h = (w * emb.height) / emb.width;
-  p.drawImage(emb, { x: (p.getWidth() * xPct) / 100, y: p.getHeight() - (p.getHeight() * yPct) / 100 - h, width: w, height: h });
+  let w = (p.getWidth() * wPct) / 100;
+  let h = (w * emb.height) / emb.width;
+  const boxH = hPct ? (p.getHeight() * hPct) / 100 : undefined;
+  if (boxH && h > boxH) { h = boxH; w = (h * emb.width) / emb.height; }   // fit inside the box
+  const left = (p.getWidth() * xPct) / 100;
+  const top = (p.getHeight() * yPct) / 100;
+  p.drawImage(emb, { x: left, y: p.getHeight() - top - (boxH ?? h) + ((boxH ?? h) - h) / 2, width: w, height: h });
   return doc.save();
 }
 
@@ -268,17 +278,19 @@ export async function listFormFields(pdf: Bytes): Promise<{ name: string; type: 
 export async function fillForm(pdf: Bytes, values: string, flatten = false): Promise<Bytes> {
   const doc = await PDFDocument.load(pdf);
   const form = doc.getForm();
+  let needFont = false;
   for (const pair of values.split(';').map((s) => s.trim()).filter(Boolean)) {
     const eq = pair.indexOf('=');
     if (eq < 1) throw new Error(`"이름=값" 형식이 아닙니다: ${pair}`);
     const name = pair.slice(0, eq).trim(), val = pair.slice(eq + 1).trim();
     const field = form.getFieldMaybe(name);
     if (!field) throw new Error(`양식 필드를 찾을 수 없습니다: ${name}`);
-    if (field instanceof PDFTextField) { assertLatin(val); field.setText(val); }
+    if (field instanceof PDFTextField) { if (!isLatin(val)) needFont = true; field.setText(val); }
     else if (field instanceof PDFCheckBox) { /^(true|1|yes|y|on)$/i.test(val) ? field.check() : field.uncheck(); }
     else if (field instanceof PDFDropdown) field.select(val);
     else throw new Error(`지원하지 않는 필드 형식: ${name}`);
   }
+  if (needFont) form.updateFieldAppearances(await fontFor(doc, '한'));
   if (flatten) form.flatten();
   return doc.save();
 }
@@ -417,4 +429,45 @@ export async function safeSharePackage(pdf: Bytes, o: SharePackOptions = {}): Pr
   if (o.pageNumbers || o.watermark?.trim()) b = await scrubPrivacy(b);
   if (o.password) b = await encryptPdf(b, o.password);
   return b;
+}
+
+export interface Pt { x: number; y: number }
+export type Stroke = Pt[];
+
+export function strokesBBox(strokes: Stroke[]) {
+  const pts = strokes.flat();
+  if (!pts.length) throw new Error('서명을 그려 주세요.');
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  return { minX, minY, w: Math.max(Math.max(...xs) - minX, 1e-6), h: Math.max(Math.max(...ys) - minY, 1e-6) };
+}
+
+/** Width/height of the drawn signature, for locking the placement box's aspect. */
+export function signatureAspect(strokes: Stroke[]): number {
+  const b = strokesBBox(strokes);
+  return b.w / b.h;
+}
+
+/** Draws a hand-drawn signature as vector strokes (no image needed). Position/width in % of page. */
+export async function drawSignature(pdf: Bytes, strokes: Stroke[], page: number, xPct: number, yPct: number, wPct: number): Promise<Bytes> {
+  const b = strokesBBox(strokes);
+  const doc = await PDFDocument.load(pdf);
+  if (page < 1 || page > doc.getPageCount()) throw new Error('잘못된 페이지 번호입니다.');
+  const p = doc.getPage(page - 1);
+  const W = p.getWidth(), H = p.getHeight();
+  const scale = (W * wPct) / 100 / b.w;
+  const left = (W * xPct) / 100, top = (H * yPct) / 100;
+  const thickness = Math.max(1, ((W * wPct) / 100) * 0.012);
+  const map = (pt: Pt) => ({ x: left + (pt.x - b.minX) * scale, y: H - top - (pt.y - b.minY) * scale });
+  for (const s of strokes) {
+    if (s.length === 1) { const c = map(s[0]); p.drawCircle({ x: c.x, y: c.y, size: thickness / 2, color: rgb(0.05, 0.05, 0.35) }); continue; }
+    for (let i = 1; i < s.length; i++) {
+      p.drawLine({ start: map(s[i - 1]), end: map(s[i]), thickness, color: rgb(0.05, 0.05, 0.35), lineCap: LineCapStyle.Round });
+    }
+  }
+  return doc.save();
+}
+
+export async function getPageSizes(pdf: Bytes): Promise<{ w: number; h: number }[]> {
+  return (await PDFDocument.load(pdf)).getPages().map((p) => ({ w: p.getWidth(), h: p.getHeight() }));
 }

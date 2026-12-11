@@ -1,6 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { PDFDocument, PDFName } from 'pdf-lib-plus-encrypt';
+import { PDFDocument, PDFName, PDFDict } from 'pdf-lib-plus-encrypt';
 import * as ops from './ops';
+import { readFileSync } from 'node:fs';
+
+const FONT = new Uint8Array(readFileSync(new URL('../../assets/fonts/NotoSansKR-Regular.ttf', import.meta.url)));
+
+async function baseFonts(bytes: Uint8Array): Promise<string[]> {
+  const doc = await PDFDocument.load(bytes);
+  const out: string[] = [];
+  doc.context.enumerateIndirectObjects().forEach(([, o]) => {
+    if (o instanceof PDFDict) { const b = o.get(PDFName.of('BaseFont')); if (b) out.push(String(b)); }
+  });
+  return out;
+}
 
 async function makePdf(pages: number) {
   const d = await PDFDocument.create();
@@ -76,7 +88,6 @@ describe('extras', () => {
       await ops.addHighlight(p, 2, 10, 10, 30, 5),
       await ops.stampImage(p, { bytes: PNG, type: 'png' }, 1, 50, 50, 20),
     ]) expect(await ops.getPageCount(out)).toBe(2);
-    await expect(ops.addTextWatermark(p, '기밀')).rejects.toThrow();
   });
   it('crops', async () => {
     const c = await ops.cropPages(await makePdf(1), 20);
@@ -149,5 +160,42 @@ describe('originals', () => {
     expect(rep.infoFields).toEqual([]);
     expect(rep.embeddedFiles).toBe(0);
     expect(Buffer.from(open).includes('Secret Person')).toBe(false);
+  });
+});
+
+describe('korean text', () => {
+  it('fails clearly without a registered font', async () => {
+    ops.registerCjkFont(undefined);
+    await expect(ops.addTextWatermark(await makePdf(1), '기밀')).rejects.toThrow('폰트');
+  });
+  it('embeds a subset font for watermark, text and form values', async () => {
+    ops.registerCjkFont(FONT);
+    const p = await makePdf(1);
+    const w = await ops.addTextWatermark(p, '대외비 기밀');
+    const t = await ops.addTextAnnotation(p, '승인됨', 1, 10, 10);
+    for (const out of [w, t]) {
+      expect(await ops.getPageCount(out)).toBe(1);
+      expect((await baseFonts(out)).some((n) => n.includes('NotoSansKR'))).toBe(true);
+      expect(out.length).toBeLessThan(500_000);          // subset, not the 6 MB font
+    }
+    const d = await PDFDocument.create();
+    d.getForm().createTextField('이름').addToPage(d.addPage([300, 300]), { x: 10, y: 200, width: 150, height: 20 });
+    const filled = await ops.fillForm(await d.save(), '이름=홍길동');
+    expect((await PDFDocument.load(filled)).getForm().getTextField('이름').getText()).toBe('홍길동');
+    ops.registerCjkFont(undefined);
+  });
+});
+
+describe('signature', () => {
+  const strokes = [[{ x: 0, y: 0.2 }, { x: 0.5, y: 0.1 }, { x: 1, y: 0.3 }], [{ x: 0.4, y: 0.4 }]];
+  it('computes aspect and draws vector strokes', async () => {
+    expect(ops.signatureAspect(strokes)).toBeCloseTo(1 / 0.3, 3);
+    const out = await ops.drawSignature(await makePdf(2), strokes, 2, 50, 80, 30);
+    expect(await ops.getPageCount(out)).toBe(2);
+    await expect(ops.drawSignature(await makePdf(1), [], 1, 0, 0, 10)).rejects.toThrow();
+    await expect(ops.drawSignature(await makePdf(1), strokes, 3, 0, 0, 10)).rejects.toThrow();
+  });
+  it('gets page sizes', async () => {
+    expect(await ops.getPageSizes(await makePdf(2))).toEqual([{ w: 200, h: 200 }, { w: 200, h: 200 }]);
   });
 });
