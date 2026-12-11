@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Notdobe PDF",
+    "slug": "notdobe-pdf",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["ios"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.notdobe.pdf",
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
+    "plugins": [
+      ["expo-image-picker", { "photosPermission": "이미지를 PDF로 변환하기 위해 사진 접근이 필요합니다." }]
+    ]
+  }
+}
