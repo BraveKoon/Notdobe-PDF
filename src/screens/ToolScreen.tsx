@@ -11,7 +11,8 @@ export default function ToolScreen({ tool, onBack }: { tool: Tool; onBack: () =>
   const [images, setImages] = useState<ImageInput[]>([]);
   const [vals, setVals] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<{ file: File; size: number }[]>([]);
+  const [report, setReport] = useState('');
+  const [results, setResults] = useState<{ file: File; size: number; note?: string }[]>([]);
 
   const inputs = tool.inputs ?? [];
   const val = (i: number) => vals[i] ?? '';
@@ -31,8 +32,10 @@ export default function ToolScreen({ tool, onBack }: { tool: Tool; onBack: () =>
   const run = async () => {
     setBusy(true);
     try {
+      if (tool.report) { setReport(await tool.report(files)); setResults([]); return; }
+      setReport('');
       const outs = await tool.run(files, inputs.map((_, i) => val(i)), images);
-      setResults(outs.map((o) => ({ file: saveToCache(o.name, o.bytes), size: o.bytes.length })));
+      setResults(outs.map((o) => ({ file: saveToCache(o.name, o.bytes), size: o.bytes.length, note: o.note })));
     } catch (e) {
       Alert.alert('처리 실패', e instanceof Error ? e.message : '알 수 없는 오류 (암호화된 PDF는 지원하지 않습니다)');
     } finally { setBusy(false); }
@@ -69,12 +72,15 @@ export default function ToolScreen({ tool, onBack }: { tool: Tool; onBack: () =>
       ))}
 
       <Pressable style={[s.run, (!ready || busy) && s.disabled]} disabled={!ready || busy} onPress={run}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.runText}>실행</Text>}
+        {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.runText}>{tool.report ? '검사' : '실행'}</Text>}
       </Pressable>
+
+      {!!report && <View style={s.result}><Text style={s.resName}>{report}</Text></View>}
 
       {results.map((r) => (
         <View key={r.file.uri} style={s.result}>
           <Text style={s.resName}>✅ {r.file.name} · {formatSize(r.size)}</Text>
+          {!!r.note && <Text style={s.sub}>{r.note}</Text>}
           {tool.id === 'compress' && inSize > 0 && (
             <Text style={s.sub}>{formatSize(inSize)} → {formatSize(r.size)} ({Math.round((1 - r.size / inSize) * 100)}% 감소)</Text>
           )}

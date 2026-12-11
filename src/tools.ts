@@ -4,11 +4,13 @@ import type { Bytes } from './pdf/ops';
 export type ToolId = string;
 
 export interface ToolInput { label: string; placeholder: string; secure?: boolean; optional?: boolean }
-export interface Output { name: string; bytes: Bytes }
+export interface Output { name: string; bytes: Bytes; note?: string }
 export interface Tool {
   id: ToolId; icon: string; title: string; desc: string;
   source: 'pdfs' | 'pdf' | 'images' | 'pdf+image';
   inputs?: ToolInput[];
+  /** Text-only tools (inspections) set this instead of producing a file. */
+  report?(files: { name: string; bytes: Bytes }[]): Promise<string>;
   run(files: { name: string; bytes: Bytes }[], v: string[], images?: ops.ImageInput[]): Promise<Output[]>;
 }
 
@@ -83,4 +85,37 @@ export const TOOLS: Tool[] = [
     run: async (f, [v, fl]) => [{ name: `${base(f[0].name)}_filled.pdf`, bytes: await ops.fillForm(f[0].bytes, v, /^(y|yes|true|1)$/i.test(fl.trim())) }] },
   { id: 'flatten', icon: '🧱', title: '양식 평탄화', desc: '입력 칸을 고정해 수정 불가로', source: 'pdf',
     run: async (f) => [{ name: `${base(f[0].name)}_flat.pdf`, bytes: await ops.flattenForm(f[0].bytes) }] },
+
+  // ── Notdobe 독자 기능 ──
+  { id: 'share', icon: '🛡️', title: '안전 공유 패키지', desc: '개인정보 정리 + 압축 + 워터마크 + 암호를 한 번에', source: 'pdf',
+    inputs: [{ label: '워터마크 문구', placeholder: 'FOR REVIEW ONLY', optional: true },
+      { label: '페이지 번호 넣기 (yes)', placeholder: 'yes', optional: true },
+      { label: '비밀번호', placeholder: '4자 이상', optional: true, secure: true }],
+    run: async (f, [w, n, pw]) => [{ name: `${base(f[0].name)}_shared.pdf`, bytes: await ops.safeSharePackage(f[0].bytes,
+      { watermark: w, pageNumbers: /^(y|yes|true|1)$/i.test(n.trim()), password: pw || undefined }) }] },
+  { id: 'privacy', icon: '🕵️', title: '개인정보 검사', desc: '공유 전 문서에 숨은 정보를 확인합니다', source: 'pdf',
+    report: async (f) => {
+      const r = await ops.inspectPrivacy(f[0].bytes);
+      const risky = r.infoFields.length > 0 || r.hasXmp || r.hasJavaScript || r.embeddedFiles > 0;
+      return [
+        risky ? '⚠️ 공유 전에 정리를 권장합니다' : '✅ 눈에 띄는 숨은 정보가 없습니다',
+        `페이지 ${r.pages}쪽 · 주석 ${r.annotations} · 양식 필드 ${r.formFields}`,
+        `문서 정보: ${r.infoFields.length ? r.infoFields.join(', ') : '없음'}`,
+        `XMP 메타데이터: ${r.hasXmp ? '있음' : '없음'}`,
+        `자동 실행 스크립트: ${r.hasJavaScript ? '있음' : '없음'}`,
+        `첨부 파일: ${r.embeddedFiles}개`,
+      ].join('\n');
+    },
+    run: async () => [] },
+  { id: 'scrub', icon: '🧼', title: '개인정보 정리', desc: '작성자·메타데이터·스크립트·첨부 제거', source: 'pdf',
+    run: async (f) => [{ name: `${base(f[0].name)}_clean.pdf`, bytes: await ops.scrubPrivacy(f[0].bytes) }] },
+  { id: 'nup', icon: '🗂️', title: '모아찍기', desc: 'A4 한 장에 여러 페이지 배치 (인쇄·요약본)', source: 'pdf',
+    inputs: [{ label: '열 수 (1~4)', placeholder: '2' }, { label: '행 수 (1~4)', placeholder: '1' }],
+    run: async (f, [c, r]) => [{ name: `${base(f[0].name)}_${c}x${r}.pdf`, bytes: await ops.nUp(f[0].bytes, Number(c), Number(r)) }] },
+  { id: 'blanks', icon: '🧹', title: '빈 페이지 제거', desc: '병합·양면 스캔 후 남은 빈 페이지 자동 삭제', source: 'pdf',
+    run: async (f) => {
+      const { bytes, removed } = await ops.removeBlankPages(f[0].bytes);
+      return [{ name: `${base(f[0].name)}_noblank.pdf`, bytes,
+        note: removed.length ? `제거된 페이지: ${removed.join(', ')}` : '빈 페이지가 없어 그대로 저장했습니다.' }];
+    } },
 ];

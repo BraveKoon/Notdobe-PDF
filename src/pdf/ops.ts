@@ -288,3 +288,133 @@ export async function flattenForm(pdf: Bytes): Promise<Bytes> {
   doc.getForm().flatten();
   return doc.save();
 }
+
+// ───────────── Notdobe originals ─────────────
+import { PDFName, PDFDict, PDFArray, PDFRawStream, decodePDFRawStream, PDFPage } from 'pdf-lib-plus-encrypt';
+
+export interface PrivacyReport {
+  pages: number;
+  infoFields: string[];       // e.g. Author, Creator ...
+  hasXmp: boolean;
+  hasJavaScript: boolean;
+  embeddedFiles: number;
+  formFields: number;
+  annotations: number;
+}
+
+function namesDict(doc: PDFDocument): PDFDict | undefined {
+  return doc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+}
+function infoDict(doc: PDFDocument): PDFDict | undefined {
+  const ref = doc.context.trailerInfo.Info;
+  return ref ? doc.context.lookupMaybe(ref, PDFDict) : undefined;
+}
+
+/** What would leak if you shared this file as-is? */
+export async function inspectPrivacy(pdf: Bytes): Promise<PrivacyReport> {
+  const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+  const names = namesDict(doc);
+  const ef = names?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
+  const efNames = ef?.lookupMaybe(PDFName.of('Names'), PDFArray);
+  const pageAA = doc.getPages().some((p) => p.node.has(PDFName.of('AA')));
+  const annots = doc.getPages().reduce((n, p) => n + (p.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.size() ?? 0), 0);
+  return {
+    pages: doc.getPageCount(),
+    infoFields: (infoDict(doc)?.keys() ?? []).map((k) => k.asString().slice(1)),
+    hasXmp: doc.catalog.has(PDFName.of('Metadata')),
+    hasJavaScript: !!names?.has(PDFName.of('JavaScript')) || doc.catalog.has(PDFName.of('OpenAction')) || doc.catalog.has(PDFName.of('AA')) || pageAA,
+    embeddedFiles: efNames ? efNames.size() / 2 : 0,
+    formFields: doc.getForm().getFields().length,
+    annotations: annots,
+  };
+}
+
+/**
+ * "Safe to share" scrub: removes document info (author, creator, dates…), XMP metadata,
+ * JavaScript / auto-run actions and embedded attachments. Page content is untouched.
+ */
+export async function scrubPrivacy(pdf: Bytes): Promise<Bytes> {
+  const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+  const info = infoDict(doc);
+  info?.keys().forEach((k) => info.delete(k));
+  for (const key of ['Metadata', 'OpenAction', 'AA', 'PieceInfo', 'Lang']) doc.catalog.delete(PDFName.of(key));
+  const names = namesDict(doc);
+  names?.delete(PDFName.of('JavaScript'));
+  names?.delete(PDFName.of('EmbeddedFiles'));
+  doc.getPages().forEach((p) => { p.node.delete(PDFName.of('AA')); p.node.delete(PDFName.of('PieceInfo')); });
+  return doc.save({ updateMetadata: false } as never);
+}
+
+/** Several source pages per sheet (handouts / printing). cols×rows grid on A4. */
+export async function nUp(pdf: Bytes, cols: number, rows: number): Promise<Bytes> {
+  if (![cols, rows].every((n) => Number.isInteger(n) && n >= 1 && n <= 4)) throw new Error('열/행은 1~4 사이의 정수여야 합니다.');
+  const src = await PDFDocument.load(pdf);
+  const out = await PDFDocument.create();
+  const embedded = await out.embedPages(src.getPages());
+  const landscape = cols > rows;
+  const [SW, SH] = landscape ? [841.89, 595.28] : [595.28, 841.89];
+  const m = 24, gap = 10;
+  const cw = (SW - 2 * m - gap * (cols - 1)) / cols;
+  const ch = (SH - 2 * m - gap * (rows - 1)) / rows;
+  const per = cols * rows;
+  for (let i = 0; i < embedded.length; i += per) {
+    const sheet = out.addPage([SW, SH]);
+    for (let j = 0; j < per && i + j < embedded.length; j++) {
+      const e = embedded[i + j];
+      const scale = Math.min(cw / e.width, ch / e.height);
+      const w = e.width * scale, h = e.height * scale;
+      const c = j % cols, r = Math.floor(j / cols);
+      const x = m + c * (cw + gap) + (cw - w) / 2;
+      const y = SH - m - r * (ch + gap) - ch + (ch - h) / 2;
+      sheet.drawPage(e, { x, y, width: w, height: h });
+      sheet.drawRectangle({ x, y, width: w, height: h, borderColor: rgb(0.8, 0.8, 0.8), borderWidth: 0.5 });
+    }
+  }
+  return out.save();
+}
+
+function pageIsBlank(page: PDFPage): boolean {
+  if (page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.size()) return false;
+  const contents = page.node.Contents();
+  if (!contents) return true;
+  const streams = contents instanceof PDFArray ? contents.asArray().map((r) => page.doc.context.lookup(r)) : [contents];
+  let text = '';
+  for (const s of streams) {
+    if (!(s instanceof PDFRawStream)) return false;
+    text += new TextDecoder('latin1').decode(decodePDFRawStream(s).decode());
+  }
+  // Only graphics-state / text-state boilerplate and no painting ops => blank.
+  const painting = /(\bDo\b|\bsh\b|\bBI\b|\bTj\b|\bTJ\b|['"]\s|\b[fFSsBb]\*?\b|\bf\*)/;
+  return !painting.test(text.replace(/\bq\b|\bQ\b|\bBT\b|\bET\b|\bn\b|\bW\*?\b/g, ''));
+}
+
+export async function findBlankPages(pdf: Bytes): Promise<number[]> {
+  const doc = await PDFDocument.load(pdf);
+  return doc.getPages().flatMap((p, i) => (pageIsBlank(p) ? [i + 1] : []));
+}
+
+/** Drops completely empty pages (typical after merging or duplex scans). */
+export async function removeBlankPages(pdf: Bytes): Promise<{ bytes: Bytes; removed: number[] }> {
+  const blanks = await findBlankPages(pdf);
+  if (!blanks.length) return { bytes: pdf, removed: [] };
+  const doc = await PDFDocument.load(pdf);
+  if (blanks.length >= doc.getPageCount()) throw new Error('모든 페이지가 비어 있습니다.');
+  [...blanks].sort((a, b) => b - a).forEach((n) => doc.removePage(n - 1));
+  return { bytes: await doc.save(), removed: blanks };
+}
+
+export interface SharePackOptions { watermark?: string; pageNumbers?: boolean; password?: string }
+
+/** One tap: flatten forms → scrub private data → compress → (stamp) → (lock). */
+export async function safeSharePackage(pdf: Bytes, o: SharePackOptions = {}): Promise<Bytes> {
+  let b = pdf;
+  if ((await listFormFields(b)).length) b = await flattenForm(b);
+  b = await scrubPrivacy(b);
+  b = await compressPdf(b);
+  b = await scrubPrivacy(b); // compress re-stamps Producer; scrub again
+  if (o.pageNumbers) b = await addPageNumbers(b);
+  if (o.watermark?.trim()) b = await addTextWatermark(b, o.watermark.trim());
+  if (o.pageNumbers || o.watermark?.trim()) b = await scrubPrivacy(b);
+  if (o.password) b = await encryptPdf(b, o.password);
+  return b;
+}

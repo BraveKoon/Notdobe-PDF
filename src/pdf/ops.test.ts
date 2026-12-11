@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PDFDocument } from 'pdf-lib-plus-encrypt';
+import { PDFDocument, PDFName } from 'pdf-lib-plus-encrypt';
 import * as ops from './ops';
 
 async function makePdf(pages: number) {
@@ -101,5 +101,53 @@ describe('extras', () => {
     const flat = await ops.fillForm(src, 'name=Kim', true);
     expect((await PDFDocument.load(flat)).getForm().getFields().length).toBe(0);
     await expect(ops.fillForm(src, 'nope=1')).rejects.toThrow();
+  });
+});
+
+describe('originals', () => {
+  async function dirty() {
+    const d = await PDFDocument.create();
+    d.setAuthor('Secret Person'); d.setCreator('Private App'); d.setTitle('Salary 2026');
+    d.addPage([200, 200]).drawText('hello');
+    await d.attach(Buffer.from('secret'), 'notes.txt', { mimeType: 'text/plain' });
+    d.catalog.set(PDFName.of('OpenAction'), d.context.obj({ S: 'JavaScript', JS: 'app.alert(1)' }));
+    return d.save();
+  }
+  it('inspects and scrubs private data, keeps content', async () => {
+    const src = await dirty();
+    const before = await ops.inspectPrivacy(src);
+    expect(before.infoFields).toEqual(expect.arrayContaining(['Author', 'Creator', 'Title']));
+    expect(before.embeddedFiles).toBe(1);
+    expect(before.hasJavaScript).toBe(true);
+    const clean = await ops.scrubPrivacy(src);
+    const after = await ops.inspectPrivacy(clean);
+    expect(after.infoFields).toEqual([]);
+    expect(after.embeddedFiles).toBe(0);
+    expect(after.hasJavaScript).toBe(false);
+    expect(after.pages).toBe(1);
+    expect(Buffer.from(clean).includes('Secret Person')).toBe(false);
+  });
+  it('n-up combines pages', async () => {
+    expect(await ops.getPageCount(await ops.nUp(await makePdf(5), 2, 1))).toBe(3);
+    expect(await ops.getPageCount(await ops.nUp(await makePdf(5), 2, 2))).toBe(2);
+    await expect(ops.nUp(await makePdf(1), 0, 2)).rejects.toThrow();
+  });
+  it('finds and removes blank pages only', async () => {
+    const d = await PDFDocument.create();
+    d.addPage([200, 200]).drawText('a'); d.addPage([200, 200]); d.addPage([200, 200]).drawText('c');
+    const src = await d.save();
+    expect(await ops.findBlankPages(src)).toEqual([2]);
+    const r = await ops.removeBlankPages(src);
+    expect(r.removed).toEqual([2]);
+    expect(await ops.getPageCount(r.bytes)).toBe(2);
+  });
+  it('safe share package: scrubbed, stamped, locked', async () => {
+    const out = await ops.safeSharePackage(await dirty(), { watermark: 'DRAFT', pageNumbers: true, password: 'pw1234' });
+    expect(await ops.isEncrypted(out)).toBe(true);
+    const open = await ops.safeSharePackage(await dirty());
+    const rep = await ops.inspectPrivacy(open);
+    expect(rep.infoFields).toEqual([]);
+    expect(rep.embeddedFiles).toBe(0);
+    expect(Buffer.from(open).includes('Secret Person')).toBe(false);
   });
 });
