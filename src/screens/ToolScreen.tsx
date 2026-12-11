@@ -9,17 +9,20 @@ import { colors } from '../theme';
 export default function ToolScreen({ tool, onBack }: { tool: Tool; onBack: () => void }) {
   const [files, setFiles] = useState<PickedPdf[]>([]);
   const [images, setImages] = useState<ImageInput[]>([]);
-  const [text, setText] = useState('');
+  const [vals, setVals] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<{ file: File; size: number }[]>([]);
 
-  const selected = tool.source === 'images' ? images.length : files.length;
-  const needText = !!tool.input && !tool.input.optional;
-  const ready = selected > 0 && (!needText || text.trim().length > 0);
+  const inputs = tool.inputs ?? [];
+  const val = (i: number) => vals[i] ?? '';
+  const hasPdf = tool.source !== 'images';
+  const hasImg = tool.source === 'images' || tool.source === 'pdf+image';
+  const ready = (!hasPdf || files.length > 0) && (!hasImg || images.length > 0)
+    && inputs.every((inp, i) => inp.optional || val(i).trim().length > 0);
 
-  const pick = async () => {
+  const pick = async (kind: 'pdf' | 'img') => {
     try {
-      if (tool.source === 'images') setImages(await pickImages());
+      if (kind === 'img') setImages(await pickImages());
       else setFiles(await pickPdfs(tool.source === 'pdfs'));
       setResults([]);
     } catch (e) { Alert.alert('파일을 불러오지 못했습니다', String(e instanceof Error ? e.message : e)); }
@@ -28,7 +31,7 @@ export default function ToolScreen({ tool, onBack }: { tool: Tool; onBack: () =>
   const run = async () => {
     setBusy(true);
     try {
-      const outs = await tool.run(files, text, images);
+      const outs = await tool.run(files, inputs.map((_, i) => val(i)), images);
       setResults(outs.map((o) => ({ file: saveToCache(o.name, o.bytes), size: o.bytes.length })));
     } catch (e) {
       Alert.alert('처리 실패', e instanceof Error ? e.message : '알 수 없는 오류 (암호화된 PDF는 지원하지 않습니다)');
@@ -43,19 +46,27 @@ export default function ToolScreen({ tool, onBack }: { tool: Tool; onBack: () =>
       <Text style={s.title}>{tool.icon} {tool.title}</Text>
       <Text style={s.desc}>{tool.desc}</Text>
 
-      <Pressable style={s.pick} onPress={pick}>
-        <Text style={s.pickText}>{tool.source === 'images' ? '이미지 선택' : tool.source === 'pdfs' ? 'PDF 여러 개 선택' : 'PDF 선택'}</Text>
-      </Pressable>
+      {hasPdf && (
+        <Pressable style={s.pick} onPress={() => pick('pdf')}>
+          <Text style={s.pickText}>{tool.source === 'pdfs' ? 'PDF 여러 개 선택' : 'PDF 선택'}</Text>
+        </Pressable>
+      )}
+      {hasImg && (
+        <Pressable style={s.pick} onPress={() => pick('img')}>
+          <Text style={s.pickText}>{tool.source === 'pdf+image' ? '서명 이미지 선택' : '이미지 선택'}</Text>
+        </Pressable>
+      )}
       {files.map((f) => <Text key={f.name} style={s.item}>📄 {f.name} · {formatSize(f.bytes.length)}</Text>)}
       {images.length > 0 && <Text style={s.item}>🖼️ 이미지 {images.length}장 선택됨</Text>}
 
-      {tool.input && (
-        <View>
-          <Text style={s.label}>{tool.input.label}</Text>
-          <TextInput style={s.input} value={text} onChangeText={setText} placeholder={tool.input.placeholder}
-            placeholderTextColor={colors.sub} secureTextEntry={tool.input.secure} autoCapitalize="none" autoCorrect={false} />
+      {inputs.map((inp, i) => (
+        <View key={inp.label}>
+          <Text style={s.label}>{inp.label}{inp.optional ? ' (선택)' : ''}</Text>
+          <TextInput style={s.input} value={val(i)} onChangeText={(t) => setVals((v) => { const n = [...v]; n[i] = t; return n; })}
+            placeholder={inp.placeholder} placeholderTextColor={colors.sub} secureTextEntry={inp.secure}
+            autoCapitalize="none" autoCorrect={false} />
         </View>
-      )}
+      ))}
 
       <Pressable style={[s.run, (!ready || busy) && s.disabled]} disabled={!ready || busy} onPress={run}>
         {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.runText}>실행</Text>}

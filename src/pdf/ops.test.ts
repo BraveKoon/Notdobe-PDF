@@ -51,3 +51,55 @@ describe('pdf ops', () => {
     await expect(ops.encryptPdf(await makePdf(1), 'ab')).rejects.toThrow();
   });
 });
+
+describe('extras', () => {
+  it('reorders and validates', async () => {
+    const p = await makePdf(3);
+    const r = await ops.reorderPages(p, '3,1,2');
+    expect(await ops.getPageCount(r)).toBe(3);
+    await expect(ops.reorderPages(p, '1,2')).rejects.toThrow();
+    await expect(ops.reorderPages(p, '1,1,2')).rejects.toThrow();
+  });
+  it('duplicates and inserts blank', async () => {
+    const p = await makePdf(3);
+    expect(await ops.getPageCount(await ops.duplicatePages(p, '2'))).toBe(4);
+    expect(await ops.getPageCount(await ops.insertBlankPage(p, 0))).toBe(4);
+    expect(await ops.getPageCount(await ops.insertBlankPage(p, 3))).toBe(4);
+    await expect(ops.insertBlankPage(p, 9)).rejects.toThrow();
+  });
+  it('watermark / page numbers / annotations keep page count', async () => {
+    const p = await makePdf(2);
+    for (const out of [
+      await ops.addTextWatermark(p, 'CONFIDENTIAL'),
+      await ops.addPageNumbers(p),
+      await ops.addTextAnnotation(p, 'Hello', 1, 10, 10),
+      await ops.addHighlight(p, 2, 10, 10, 30, 5),
+      await ops.stampImage(p, { bytes: PNG, type: 'png' }, 1, 50, 50, 20),
+    ]) expect(await ops.getPageCount(out)).toBe(2);
+    await expect(ops.addTextWatermark(p, '기밀')).rejects.toThrow();
+  });
+  it('crops', async () => {
+    const c = await ops.cropPages(await makePdf(1), 20);
+    const box = (await PDFDocument.load(c)).getPage(0).getCropBox();
+    expect([box.width, box.height]).toEqual([160, 160]);
+    await expect(ops.cropPages(await makePdf(1), 150)).rejects.toThrow();
+  });
+  it('metadata round-trip', async () => {
+    const m = await ops.setMetadata(await makePdf(1), { title: 'T', author: 'A', keywords: 'x, y' });
+    expect(await ops.getMetadata(m)).toMatchObject({ title: 'T', author: 'A', keywords: 'x y' });
+  });
+  it('fills and flattens forms', async () => {
+    const d = await PDFDocument.create();
+    const page = d.addPage([300, 300]);
+    const form = d.getForm();
+    form.createTextField('name').addToPage(page, { x: 10, y: 200, width: 150, height: 20 });
+    form.createCheckBox('agree').addToPage(page, { x: 10, y: 150, width: 20, height: 20 });
+    const src = await d.save();
+    expect((await ops.listFormFields(src)).map((f) => f.name).sort()).toEqual(['agree', 'name']);
+    const filled = await ops.fillForm(src, 'name=Kim; agree=true');
+    expect((await PDFDocument.load(filled)).getForm().getTextField('name').getText()).toBe('Kim');
+    const flat = await ops.fillForm(src, 'name=Kim', true);
+    expect((await PDFDocument.load(flat)).getForm().getFields().length).toBe(0);
+    await expect(ops.fillForm(src, 'nope=1')).rejects.toThrow();
+  });
+});
