@@ -21,7 +21,7 @@ export default function App() {
             numColumns={2}
             ListHeaderComponent={
               <View style={s.header}>
-                <Text style={s.brand}>Notdobe PDF</Text>
+                <Text style={s.brand}>SketchPDF</Text>
                 <Text style={s.tag}>무료 PDF 도구 · 파일은 기기 밖으로 나가지 않아요</Text>
               </View>
             }

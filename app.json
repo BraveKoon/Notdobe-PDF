@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Notdobe PDF",
-    "slug": "notdobe-pdf",
+    "name": "SketchPDF",
+    "slug": "sketchpdf",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

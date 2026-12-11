@@ -58,7 +58,7 @@ Mac이나 Xcode 없이도 가능합니다. 아래 ⚠️ 표시는 **Apple/Expo 
 
 ## 2. ⚠️ App Store Connect에 앱 만들기 (본인)
 1. https://appstoreconnect.apple.com → **앱** → **＋ 신규 앱**
-2. 플랫폼 iOS, 이름 `Notdobe PDF`(이미 쓰이면 다른 이름), 기본 언어 한국어, 번들 ID는 `com.notdobe.pdf` 선택, SKU는 아무 문자열.
+2. 플랫폼 iOS, 이름 `SketchPDF`(이미 쓰이면 다른 이름), 기본 언어 한국어, 번들 ID는 `com.notdobe.pdf` 선택, SKU는 아무 문자열.
 3. 만들어진 앱의 **Apple ID(숫자)** 를 메모해 두세요 (`eas submit`에서 쓸 수 있음).
 
 ## 3. ⚠️ 빌드 (본인 터미널)

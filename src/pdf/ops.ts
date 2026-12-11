@@ -101,7 +101,7 @@ export async function compressPdf(pdf: Bytes): Promise<Bytes> {
   const pages = await out.copyPages(src, src.getPageIndices());
   pages.forEach((p) => out.addPage(p));
   out.setTitle(''); out.setAuthor(''); out.setSubject(''); out.setKeywords([]);
-  out.setProducer('Notdobe PDF'); out.setCreator('Notdobe PDF');
+  out.setProducer('SketchPDF'); out.setCreator('SketchPDF');
   const optimized = await out.save({ useObjectStreams: true });
   // Never return something larger than the input.
   return optimized.length < pdf.length ? optimized : pdf;
@@ -301,7 +301,7 @@ export async function flattenForm(pdf: Bytes): Promise<Bytes> {
   return doc.save();
 }
 
-// ───────────── Notdobe originals ─────────────
+// ───────────── SketchPDF originals ─────────────
 import { PDFName, PDFDict, PDFArray, PDFRawStream, decodePDFRawStream, PDFPage } from 'pdf-lib-plus-encrypt';
 
 export interface PrivacyReport {
